@@ -12,6 +12,12 @@ and this project adheres to
 
 - Fix non capturing layers returning `WinDivertRecvError::NoData` on wait variants of `recv`
 
+### Changed
+
+- Updated `windows` dependency from 0.62 to 0.101
+- Removed unused `windows` crate features
+- MSRV updated to 1.85
+
 ## [Unreleased-sys]
 
 ### Fixed
@@ -21,7 +27,7 @@ and this project adheres to
 
 ### Changed
 
-- MSRV updated to 1.68
+- MSRV updated to 1.85
 
 ## [sys-0.11.0-beta.2] - 2025-10-11
 

@@ -96,10 +96,10 @@ jobs:
       matrix:
         include:
           - crate: "windivert-sys"
-            msrv: "1.68"
+            msrv: "1.85"
             path: "windivert-sys"
           - crate: "windivert"
-            msrv: "1.83"
+            msrv: "1.85"
             path: "windivert"
     steps:
       - uses: actions/checkout@v4
