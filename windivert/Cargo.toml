@@ -11,7 +11,7 @@ categories = ["external-ffi-bindings"]
 readme = "../README.md"
 license = "LGPL-3.0-or-later"
 edition = "2021"
-rust-version = "1.83"
+rust-version = "1.85"
 
 [features]
 default = []
@@ -28,16 +28,11 @@ mockall = "0.13"
 serial_test = "3"
 
 [dependencies.windows]
-version = "0.62"
+version = "0.101"
 features = [
-	"Devices_Custom",
-	"Win32_Devices",
 	"Win32_Foundation",
 	"Win32_Security",
-	"Win32_Storage_FileSystem",
-	"Win32_System_Diagnostics",
 	"Win32_System_IO",
-	"Win32_System_Ioctl",
 	"Win32_System_Registry",
 	"Win32_System_Services",
 	"Win32_System_Threading",
