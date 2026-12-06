@@ -25,7 +25,6 @@ windivert-sys = { version = "0.11.0-beta.2", path = "../windivert-sys" }
 
 [dev-dependencies]
 mockall = "0.15"
-serial_test = "3"
 
 [dependencies.windows]
 version = "0.101"

@@ -9,18 +9,13 @@ use windows::Win32::{
 };
 
 use super::tls::TlsIndex;
+use crate::core::backend::OverlappedIo;
 
-#[cfg(test)]
-use mockall::automock;
-
-#[cfg_attr(test, allow(dead_code))]
 pub(crate) struct Overlapped {
     inner: OVERLAPPED,
     handle: HANDLE,
 }
 
-#[cfg_attr(test, automock)]
-#[cfg_attr(test, allow(dead_code))]
 impl Overlapped {
     pub fn init(handle: &HANDLE, tls_index: &TlsIndex) -> Result<Self, windows::core::Error> {
         Ok(Self {
@@ -34,14 +29,16 @@ impl Overlapped {
             handle: handle.clone(),
         })
     }
+}
 
-    pub fn as_raw_mut(&mut self) -> *mut c_void {
+impl OverlappedIo for Overlapped {
+    fn as_raw_mut(&mut self) -> *mut c_void {
         &mut self.inner as *mut OVERLAPPED as *mut c_void
     }
 
     /// Method that waits until the overlapped event is signaled
-    /// It will return `Some` if the operation completed, and `None` if the timeout expired
-    pub fn wait_for_object(&self, timeout_ms: u32) -> Result<bool, windows::core::Error> {
+    /// It will return `true` if the operation completed, and `false` if the timeout expired
+    fn wait_for_object(&self, timeout_ms: u32) -> Result<bool, windows::core::Error> {
         unsafe {
             match WaitForSingleObject(self.inner.hEvent, timeout_ms) {
                 WAIT_OBJECT_0 => Ok(true),
@@ -57,13 +54,13 @@ impl Overlapped {
         }
     }
 
-    pub fn get_result(self) -> Result<u32, windows::core::Error> {
+    fn get_result(self) -> Result<u32, windows::core::Error> {
         let mut written_bytes: u32 = 0;
         unsafe { GetOverlappedResult(self.handle, &self.inner, &mut written_bytes, false)? };
         Ok(written_bytes)
     }
 
-    pub fn cancel(self) -> Result<(), windows::core::Error> {
+    fn cancel(self) -> Result<(), windows::core::Error> {
         unsafe { CancelIo(self.handle) }
     }
 }

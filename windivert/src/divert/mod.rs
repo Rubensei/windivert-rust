@@ -19,18 +19,7 @@ use windivert_sys::{
     WinDivertShutdownMode, address::WINDIVERT_ADDRESS,
 };
 
-#[cfg(test)]
-use crate::core::MockSysWrapper as SysWrapper;
-
-#[cfg(not(test))]
-use crate::core::SysWrapper;
-
-#[cfg(test)]
-use crate::core::winapi::overlapped::MockOverlapped as Overlapped;
-
-#[cfg(not(test))]
-use crate::core::winapi::overlapped::Overlapped;
-
+use crate::core::backend::{DivertBackend, OverlappedIo, SysBackend};
 use crate::core::winapi::{
     mutex::InstallMutex,
     sc_manager::ScManager,
@@ -51,14 +40,20 @@ mod socket;
 #[non_exhaustive]
 #[derive(Debug)]
 pub struct WinDivert<L: layer::WinDivertLayerTrait> {
-    handle: Arc<HANDLE>,
-    tls_index: TlsIndex,
-    core: SysWrapper,
-    _layer: PhantomData<L>,
+    inner: DivertInner<L, SysBackend>,
 }
 
 unsafe impl<L: layer::WinDivertLayerTrait> Send for WinDivert<L> {}
 unsafe impl<L: layer::WinDivertLayerTrait> Sync for WinDivert<L> {}
+
+/// State and logic of a WinDivert handle, generic over the driver backend so tests can inject a mock.
+#[derive(Debug)]
+pub(crate) struct DivertInner<L: layer::WinDivertLayerTrait, B: DivertBackend> {
+    handle: Arc<HANDLE>,
+    tls_index: TlsIndex,
+    backend: B,
+    _layer: PhantomData<L>,
+}
 
 const ADDR_SIZE: usize = std::mem::size_of::<WINDIVERT_ADDRESS>();
 
@@ -86,11 +81,50 @@ impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
         priority: i16,
         flags: WinDivertFlags,
     ) -> Result<Self, WinDivertError> {
+        Ok(Self {
+            inner: DivertInner::new(SysBackend, filter, layer, priority, flags)?,
+        })
+    }
+
+    /// Methods that allows to query the driver for parameters.
+    pub fn get_param(&self, param: WinDivertParam) -> Result<u64, WinDivertError> {
+        let mut value = 0;
+        unsafe { BOOL(WinDivertGetParam(self.inner.handle.0, param, &mut value)) }.ok()?;
+        Ok(value)
+    }
+
+    /// Method that allows setting driver parameters.
+    pub fn set_param(&self, param: WinDivertParam, value: u64) -> Result<(), WinDivertError> {
+        if let WinDivertParam::VersionMajor | WinDivertParam::VersionMinor = param {
+            return Err(WinDivertError::Parameter(param, value));
+        } else {
+            Ok(unsafe { BOOL(WinDivertSetParam(self.inner.handle.0, param, value)) }.ok()?)
+        }
+    }
+
+    /// Handle close function.
+    pub fn close(self) {}
+
+    /// Returns a new ShutdownHandle that can be used to remotely shutdown WinDivert handle
+    pub fn shutdown_handle(&self) -> ShutdownHandle {
+        ShutdownHandle {
+            handle: Arc::downgrade(&self.inner.handle),
+        }
+    }
+}
+
+impl<L: layer::WinDivertLayerTrait, B: DivertBackend> DivertInner<L, B> {
+    /// Open a handle using the specified parameters.
+    pub(crate) fn new(
+        backend: B,
+        filter: &str,
+        layer: WinDivertLayer,
+        priority: i16,
+        flags: WinDivertFlags,
+    ) -> Result<Self, WinDivertError> {
         let filter = CString::new(filter)?;
         let windivert_tls_idx = TlsIndex::alloc_tls()?;
-        let sys_wrapper = SysWrapper::new();
-        let handle =
-            unsafe { HANDLE(sys_wrapper.WinDivertOpen(filter.as_ptr(), layer, priority, flags)) };
+        let handle = unsafe { backend.open(filter.as_ptr(), layer, priority, flags) };
         if handle.is_invalid() {
             let open_err = WinDivertOpenError::try_from(windows::core::Error::from_thread())?;
             Err(open_err.into())
@@ -98,12 +132,11 @@ impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
             Ok(Self {
                 handle: Arc::new(handle),
                 tls_index: windivert_tls_idx,
-                core: sys_wrapper,
+                backend,
                 _layer: PhantomData::<L>,
             })
         }
     }
-
     pub(crate) fn internal_recv<'a>(
         &self,
         mut buffer: Option<&'a mut [u8]>,
@@ -113,13 +146,13 @@ impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
         let (buffer_ptr, buffer_len) = raw_buf(&mut buffer);
 
         let res = unsafe {
-            BOOL(self.core.WinDivertRecv(
-                self.handle.0,
+            self.backend.recv(
+                *self.handle,
                 buffer_ptr,
                 buffer_len,
                 &mut packet_length,
                 &mut addr,
-            ))
+            )
         }
         .ok();
 
@@ -145,13 +178,13 @@ impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
         let (buffer_ptr, buffer_len) = raw_buf(&mut buffer);
 
         let res = unsafe {
-            BOOL(self.core.WinDivertRecv(
-                self.handle.0,
+            self.backend.recv(
+                *self.handle,
                 buffer_ptr,
                 buffer_len,
                 &mut packet_length,
                 &mut addr,
-            ))
+            )
         }
         .ok();
 
@@ -194,8 +227,8 @@ impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
         let (buffer_ptr, buffer_len) = raw_buf(&mut buffer);
 
         let res = unsafe {
-            BOOL(self.core.WinDivertRecvEx(
-                self.handle.0,
+            self.backend.recv_ex(
+                *self.handle,
                 buffer_ptr,
                 buffer_len,
                 &mut packet_length,
@@ -203,7 +236,7 @@ impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
                 addr_buffer.as_mut_ptr(),
                 &mut addr_len,
                 std::ptr::null_mut(),
-            ))
+            )
         }
         .ok();
 
@@ -231,11 +264,11 @@ impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
 
         let (buffer_ptr, buffer_len) = raw_buf(&mut buffer);
 
-        let mut overlapped = Overlapped::init(&self.handle, &self.tls_index)?;
+        let mut overlapped = self.backend.overlapped(&self.handle, &self.tls_index)?;
 
         let res = unsafe {
-            BOOL(self.core.WinDivertRecvEx(
-                self.handle.0,
+            self.backend.recv_ex(
+                *self.handle,
                 buffer_ptr,
                 buffer_len,
                 std::ptr::null_mut(),
@@ -243,7 +276,7 @@ impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
                 addr_buffer.as_mut_ptr(),
                 &mut addr_len,
                 overlapped.as_raw_mut(),
-            ))
+            )
         }
         .ok();
 
@@ -282,13 +315,13 @@ impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
         let packet_len = try_into_send_len(packet.data.len())?;
 
         let res = unsafe {
-            BOOL(self.core.WinDivertSend(
-                self.handle.0,
+            self.backend.send(
+                *self.handle,
                 packet.data.as_ptr() as *const c_void,
                 packet_len,
                 &mut injected_length,
                 packet.address.as_ref(),
-            ))
+            )
         }
         .ok();
 
@@ -327,8 +360,8 @@ impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
         }
 
         let res = unsafe {
-            BOOL(self.core.WinDivertSendEx(
-                self.handle.0,
+            self.backend.send_ex(
+                *self.handle,
                 packet_buffer.as_ptr() as *const c_void,
                 packet_buffer_len,
                 &mut injected_length,
@@ -336,7 +369,7 @@ impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
                 address_buffer.as_ptr(),
                 (ADDR_SIZE * packet_count) as u32,
                 std::ptr::null_mut(),
-            ))
+            )
         }
         .ok();
 
@@ -346,32 +379,6 @@ impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
         }
 
         Ok(injected_length)
-    }
-
-    /// Methods that allows to query the driver for parameters.
-    pub fn get_param(&self, param: WinDivertParam) -> Result<u64, WinDivertError> {
-        let mut value = 0;
-        unsafe { BOOL(WinDivertGetParam(self.handle.0, param, &mut value)) }.ok()?;
-        Ok(value)
-    }
-
-    /// Method that allows setting driver parameters.
-    pub fn set_param(&self, param: WinDivertParam, value: u64) -> Result<(), WinDivertError> {
-        if let WinDivertParam::VersionMajor | WinDivertParam::VersionMinor = param {
-            return Err(WinDivertError::Parameter(param, value));
-        } else {
-            Ok(unsafe { BOOL(WinDivertSetParam(self.handle.0, param, value)) }.ok()?)
-        }
-    }
-
-    /// Handle close function.
-    pub fn close(self) {}
-
-    /// Returns a new ShutdownHandle that can be used to remotely shutdown WinDivert handle
-    pub fn shutdown_handle(&self) -> ShutdownHandle {
-        ShutdownHandle {
-            handle: Arc::downgrade(&self.handle),
-        }
     }
 }
 
@@ -419,7 +426,7 @@ impl WinDivert<()> {
 
 impl<L: layer::WinDivertLayerTrait> Drop for WinDivert<L> {
     fn drop(&mut self) {
-        let _ = unsafe { BOOL(WinDivertClose(self.handle.0)) }.ok();
+        let _ = unsafe { BOOL(WinDivertClose(self.inner.handle.0)) }.ok();
     }
 }
 
@@ -457,5 +464,34 @@ impl ShutdownHandle {
             unsafe { BOOL(WinDivertShutdown(handle.0, WinDivertShutdownMode::Send)) }.ok()?;
         };
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn assert_send_sync<T: Send + Sync>() {}
+    fn assert_send<T: Send>() {}
+
+    #[test]
+    fn send_len_accepts_u32_range_and_rejects_larger() {
+        assert_eq!(try_into_send_len(0).unwrap(), 0);
+        assert_eq!(try_into_send_len(u32::MAX as usize).unwrap(), u32::MAX);
+        #[cfg(target_pointer_width = "64")]
+        assert!(matches!(
+            try_into_send_len(u32::MAX as usize + 1),
+            Err(WinDivertSendError::BufferTooLarge)
+        ));
+    }
+    #[test]
+    fn public_types_are_send_and_sync() {
+        assert_send_sync::<WinDivert<NetworkLayer>>();
+        assert_send_sync::<WinDivert<FlowLayer>>();
+        assert_send_sync::<WinDivert<ForwardLayer>>();
+        assert_send_sync::<WinDivert<ReflectLayer>>();
+        assert_send_sync::<WinDivert<SocketLayer>>();
+        // ShutdownHandle is Send but intentionally not Sync (unchanged by the backend refactor)
+        assert_send::<ShutdownHandle>();
     }
 }

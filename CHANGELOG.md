@@ -32,6 +32,8 @@ and this project adheres to
   TTL / hop limit would reach zero.
 - **BREAKING**: Added `WinDivertSendError::BufferTooLarge`. Exhaustive matches on
   `WinDivertSendError` no longer compile and must handle the new variant.
+- Internal refactor with no public API change to improve testing and add MIRI checks support.
+- Added MIRI CI job
 
 ## [Unreleased-sys]
 

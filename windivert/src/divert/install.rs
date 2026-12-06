@@ -67,6 +67,10 @@ mod test {
     }
 
     #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "touches the file system, unsupported with Miri isolation"
+    )]
     fn nonexistent_path_is_rejected() {
         let path =
             std::env::temp_dir().join(format!("windivert-test-{}-missing.sys", std::process::id()));
@@ -74,11 +78,19 @@ mod test {
     }
 
     #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "touches the file system, unsupported with Miri isolation"
+    )]
     fn directory_is_rejected() {
         assert_invalid(&std::env::temp_dir());
     }
 
     #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "touches the file system, unsupported with Miri isolation"
+    )]
     fn existing_absolute_file_is_accepted() {
         let file = TempFile::new("valid");
         assert!(file.0.is_absolute());
