@@ -2,7 +2,6 @@ use std::{
     borrow::Cow,
     ffi::{CString, c_void},
     marker::PhantomData,
-    mem::MaybeUninit,
     path::Path,
     sync::{Arc, Weak},
 };
@@ -63,6 +62,22 @@ unsafe impl<L: layer::WinDivertLayerTrait> Sync for WinDivert<L> {}
 
 const ADDR_SIZE: usize = std::mem::size_of::<WINDIVERT_ADDRESS>();
 
+/// Try converting to the expected u32 propagating wrong value errors
+fn try_into_send_len(len: usize) -> Result<u32, WinDivertSendError> {
+    u32::try_from(len).map_err(|_| WinDivertSendError::BufferTooLarge)
+}
+
+/// Convert optionally provided buffer to it's raw components
+fn raw_buf(buffer: &mut Option<&mut [u8]>) -> (*mut c_void, u32) {
+    match buffer {
+        Some(buffer) => (
+            buffer.as_mut_ptr() as *mut c_void,
+            u32::try_from(buffer.len()).unwrap_or(u32::MAX),
+        ),
+        None => (std::ptr::null_mut(), 0),
+    }
+}
+
 impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
     /// Open a handle using the specified parameters.
     fn new(
@@ -91,23 +106,19 @@ impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
 
     pub(crate) fn internal_recv<'a>(
         &self,
-        buffer: Option<&'a mut [u8]>,
+        mut buffer: Option<&'a mut [u8]>,
     ) -> Result<WinDivertPacket<'a, L>, WinDivertError> {
         let mut packet_length = 0;
-        let mut addr = MaybeUninit::uninit();
-        let (buffer_ptr, buffer_len) = if let Some(ref buffer) = buffer {
-            (buffer.as_ptr(), buffer.len())
-        } else {
-            (std::ptr::null(), 0)
-        };
+        let mut addr = WINDIVERT_ADDRESS::default();
+        let (buffer_ptr, buffer_len) = raw_buf(&mut buffer);
 
         let res = unsafe {
             BOOL(self.core.WinDivertRecv(
                 self.handle.0,
-                buffer_ptr as *mut c_void,
-                buffer_len as u32,
+                buffer_ptr,
+                buffer_len,
                 &mut packet_length,
-                addr.as_mut_ptr(),
+                &mut addr,
             ))
         }
         .ok();
@@ -118,7 +129,7 @@ impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
         }
 
         Ok(WinDivertPacket {
-            address: WinDivertAddress::<L>::from_raw(unsafe { addr.assume_init() }),
+            address: WinDivertAddress::<L>::from_raw(addr),
             data: buffer
                 .map(|b| Cow::Borrowed(&b[..packet_length as usize]))
                 .unwrap_or_default(),
@@ -130,20 +141,16 @@ impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
         mut buffer: Option<&'a mut [u8]>,
     ) -> Result<PacketEither<'a, L>, WinDivertError> {
         let mut packet_length = 0;
-        let mut addr = MaybeUninit::uninit();
-        let (buffer_ptr, buffer_len) = if let Some(buffer) = buffer.as_mut() {
-            (buffer.as_mut_ptr(), buffer.len())
-        } else {
-            (std::ptr::null_mut(), 0)
-        };
+        let mut addr = WINDIVERT_ADDRESS::default();
+        let (buffer_ptr, buffer_len) = raw_buf(&mut buffer);
 
         let res = unsafe {
             BOOL(self.core.WinDivertRecv(
                 self.handle.0,
-                buffer_ptr as *mut c_void,
-                buffer_len as u32,
+                buffer_ptr,
+                buffer_len,
                 &mut packet_length,
-                addr.as_mut_ptr(),
+                &mut addr,
             ))
         }
         .ok();
@@ -160,12 +167,12 @@ impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
 
         if is_partial {
             Ok(PacketEither::Partial(WinDivertPartialPacket {
-                address: WinDivertAddress::<L>::from_raw(unsafe { addr.assume_init() }),
-                data: buffer.map(|b| Cow::Borrowed(b)).unwrap_or_default(),
+                address: WinDivertAddress::<L>::from_raw(addr),
+                data: buffer.map(|b| Cow::Borrowed(&*b)).unwrap_or_default(),
             }))
         } else {
             Ok(PacketEither::Full(WinDivertPacket {
-                address: WinDivertAddress::<L>::from_raw(unsafe { addr.assume_init() }),
+                address: WinDivertAddress::<L>::from_raw(addr),
                 data: buffer
                     .map(|b| Cow::Borrowed(&b[..packet_length as usize]))
                     .unwrap_or_default(),
@@ -175,7 +182,7 @@ impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
 
     pub(crate) fn internal_recv_ex<'a>(
         &self,
-        buffer: Option<&'a mut [u8]>,
+        mut buffer: Option<&'a mut [u8]>,
         packet_count: u8,
     ) -> Result<(Option<&'a [u8]>, Vec<WINDIVERT_ADDRESS>), WinDivertError> {
         let mut packet_length = 0;
@@ -184,17 +191,13 @@ impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
         let mut addr_buffer: Vec<WINDIVERT_ADDRESS> =
             vec![WINDIVERT_ADDRESS::default(); packet_count as usize];
 
-        let (buffer_ptr, buffer_len) = if let Some(buffer) = &buffer {
-            (buffer.as_ptr(), buffer.len())
-        } else {
-            (std::ptr::null(), 0)
-        };
+        let (buffer_ptr, buffer_len) = raw_buf(&mut buffer);
 
         let res = unsafe {
             BOOL(self.core.WinDivertRecvEx(
                 self.handle.0,
-                buffer_ptr as *mut c_void,
-                buffer_len as u32,
+                buffer_ptr,
+                buffer_len,
                 &mut packet_length,
                 0,
                 addr_buffer.as_mut_ptr(),
@@ -218,7 +221,7 @@ impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
 
     pub(crate) fn internal_recv_wait_ex<'a>(
         &self,
-        buffer: Option<&'a mut [u8]>,
+        mut buffer: Option<&'a mut [u8]>,
         packet_count: u8,
         timeout_ms: u32,
     ) -> Result<Option<(Option<&'a [u8]>, Vec<WINDIVERT_ADDRESS>)>, WinDivertError> {
@@ -226,19 +229,15 @@ impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
         let mut addr_buffer: Vec<WINDIVERT_ADDRESS> =
             vec![WINDIVERT_ADDRESS::default(); packet_count as usize];
 
-        let (buffer_ptr, buffer_len) = if let Some(buffer) = &buffer {
-            (buffer.as_ptr(), buffer.len())
-        } else {
-            (std::ptr::null(), 0)
-        };
+        let (buffer_ptr, buffer_len) = raw_buf(&mut buffer);
 
         let mut overlapped = Overlapped::init(&self.handle, &self.tls_index)?;
 
         let res = unsafe {
             BOOL(self.core.WinDivertRecvEx(
                 self.handle.0,
-                buffer_ptr as *mut c_void,
-                buffer_len as u32,
+                buffer_ptr,
+                buffer_len,
                 std::ptr::null_mut(),
                 0,
                 addr_buffer.as_mut_ptr(),
@@ -280,12 +279,13 @@ impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
 
     pub(crate) fn internal_send(&self, packet: &WinDivertPacket<L>) -> Result<u32, WinDivertError> {
         let mut injected_length = 0;
+        let packet_len = try_into_send_len(packet.data.len())?;
 
         let res = unsafe {
             BOOL(self.core.WinDivertSend(
                 self.handle.0,
                 packet.data.as_ptr() as *const c_void,
-                packet.data.len() as u32,
+                packet_len,
                 &mut injected_length,
                 packet.address.as_ref(),
             ))
@@ -319,6 +319,8 @@ impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
             capacity += packet.data.len();
         }
 
+        let packet_buffer_len = try_into_send_len(capacity)?;
+
         let mut packet_buffer: Vec<u8> = Vec::with_capacity(capacity);
         for data in data_buffer {
             packet_buffer.extend(data.iter());
@@ -328,7 +330,7 @@ impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
             BOOL(self.core.WinDivertSendEx(
                 self.handle.0,
                 packet_buffer.as_ptr() as *const c_void,
-                packet_buffer.len() as u32,
+                packet_buffer_len,
                 &mut injected_length,
                 0,
                 address_buffer.as_ptr(),

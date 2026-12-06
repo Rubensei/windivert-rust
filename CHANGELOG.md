@@ -14,16 +14,24 @@ and this project adheres to
 - Fix `WinDivert::install()` error handling reporting success on service start errors.
 - Fix driver event-log registry initialization. Failing to register the event source no longer aborts `WinDivert::install()`.
 - Avoid possible panics in winapi abstraction drops.
+- Avoid passing the buffer to the driver through a pointer derived from a shared borrow on `recv` methods.
+- Avoid reading an uninitialized address in `recv` / `partial_recv` when the driver doesn't write it.
+- Fix `WinDivertPacket::dec_ttl()` writing through a borrowed (read-only) buffer.
+- Send methods now return `WinDivertSendError::BufferTooLarge` instead of silently truncating lengths above `u32::MAX`.
 
 ### Changed
 
 - Updated `windows` dependencies to 0.101
 - Removed unused `windows` crate features
+- Added `windows-registry` dependency (0.101) and removed the `Win32_System_Registry` feature
+  from `windows`.
 - Updated MSRV to 1.85 and rust to 2024 edition
 - **BREAKING**: `WinDivert::install()` requires an absolute path to an existing driver file on a
   local volume. Added new `WinDivertError::InvalidDriverPath` variant to reflect install path errors.
-- Added `windows-registry` dependency (0.101) and removed the `Win32_System_Registry` feature
-  from `windows`.
+- **BREAKING**: `WinDivertPacket::dec_ttl()` now returns a `#[must_use]` `bool`: `false` when the
+  TTL / hop limit would reach zero.
+- **BREAKING**: Added `WinDivertSendError::BufferTooLarge`. Exhaustive matches on
+  `WinDivertSendError` no longer compile and must handle the new variant.
 
 ## [Unreleased-sys]
 

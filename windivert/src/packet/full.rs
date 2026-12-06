@@ -3,11 +3,7 @@ use windows::core::BOOL;
 
 use crate::{address::WinDivertAddress, layer, prelude::WinDivertError};
 
-use std::{
-    borrow::{BorrowMut, Cow},
-    ffi::c_void,
-    fmt::Debug,
-};
+use std::{borrow::Cow, ffi::c_void, fmt::Debug};
 
 /// Raw captured packet
 #[derive(Debug, Clone)]
@@ -29,31 +25,22 @@ impl<'a> WinDivertPacket<'a, layer::NetworkLayer> {
         }
     }
 
-    /// Recalculate the checksums of the packet
-    /// This is a noop if the packet is not owned.
+    /// Recalculate the checksums of the packet.
     pub fn recalculate_checksums(&mut self, flags: ChecksumFlags) -> Result<(), WinDivertError> {
-        if let Cow::Owned(data) = self.data.borrow_mut() {
-            unsafe {
-                BOOL(WinDivertHelperCalcChecksums(
-                    data.as_mut_ptr() as *mut c_void,
-                    data.len() as u32,
-                    self.address.as_mut(),
-                    flags,
-                ))
-            }
-            .ok()?;
-        }
-        Ok(())
+        recalculate_checksums(&mut self.data, self.address.as_mut(), flags)
     }
 
-    /// TMP
-    pub fn dec_ttl(&mut self) {
+    /// Decrements the TTL (IPv4) or hop limit (IPv6) of the packet and updates its checksum.
+    #[must_use = "Returns false when the TTL expired and the packet should not be forwarded"]
+    pub fn dec_ttl(&mut self) -> bool {
+        let data = self.data.to_mut();
         unsafe {
-            windivert_sys::WinDivertHelperDecrementTTL(
-                self.data.as_ptr() as *mut c_void,
-                self.data.len() as u32,
-            )
-        };
+            BOOL(windivert_sys::WinDivertHelperDecrementTTL(
+                data.as_mut_ptr() as *mut c_void,
+                data.len() as u32,
+            ))
+        }
+        .as_bool()
     }
 }
 
@@ -68,22 +55,31 @@ impl<'a> WinDivertPacket<'a, layer::ForwardLayer> {
         }
     }
 
-    /// Recalculate the checksums of the packet
-    /// This is a noop if the packet is not owned.
+    /// Recalculate the checksums of the packet.
     pub fn recalculate_checksums(&mut self, flags: ChecksumFlags) -> Result<(), WinDivertError> {
-        if let Cow::Owned(data) = self.data.borrow_mut() {
-            unsafe {
-                BOOL(WinDivertHelperCalcChecksums(
-                    data.as_mut_ptr() as *mut c_void,
-                    data.len() as u32,
-                    self.address.as_mut(),
-                    flags,
-                ))
-            }
-            .ok()?;
-        }
-        Ok(())
+        recalculate_checksums(&mut self.data, self.address.as_mut(), flags)
     }
+}
+
+/// Recalculates the checksums of an owned packet.
+fn recalculate_checksums(
+    data: &mut Cow<'_, [u8]>,
+    address: &mut windivert_sys::address::WINDIVERT_ADDRESS,
+    flags: ChecksumFlags,
+) -> Result<(), WinDivertError> {
+    let Cow::Owned(data) = data else {
+        return Ok(());
+    };
+    unsafe {
+        BOOL(WinDivertHelperCalcChecksums(
+            data.as_mut_ptr() as *mut c_void,
+            data.len() as u32,
+            address,
+            flags,
+        ))
+    }
+    .ok()?;
+    Ok(())
 }
 
 impl<'a, L: layer::WinDivertLayerTrait> WinDivertPacket<'a, L> {
@@ -93,5 +89,80 @@ impl<'a, L: layer::WinDivertLayerTrait> WinDivertPacket<'a, L> {
             address: self.address,
             data: Cow::Owned(self.data.into_owned()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_data::ECHO_REQUEST;
+
+    const TTL_OFFSET: usize = 8;
+    const CHECKSUM_OFFSET: std::ops::Range<usize> = 10..12;
+
+    fn network_packet(data: &'static [u8]) -> WinDivertPacket<'static, layer::NetworkLayer> {
+        WinDivertPacket {
+            address: unsafe { WinDivertAddress::<layer::NetworkLayer>::new() },
+            data: Cow::Borrowed(data),
+        }
+    }
+
+    #[test]
+    fn dec_ttl_on_borrowed_packet_copies_and_leaves_original_untouched() {
+        let mut packet = network_packet(ECHO_REQUEST);
+        assert_eq!(ECHO_REQUEST[TTL_OFFSET], 64);
+        assert!(packet.dec_ttl());
+        assert!(matches!(packet.data, Cow::Owned(_)));
+        assert_eq!(packet.data[TTL_OFFSET], 63);
+        assert_eq!(ECHO_REQUEST[TTL_OFFSET], 64);
+    }
+
+    #[test]
+    fn dec_ttl_returns_false_when_ttl_would_expire() {
+        let mut data = ECHO_REQUEST.to_vec();
+        data[TTL_OFFSET] = 1;
+        let mut packet = unsafe { WinDivertPacket::<layer::NetworkLayer>::new(data) };
+        assert!(!packet.dec_ttl());
+        assert_eq!(packet.data[TTL_OFFSET], 1);
+    }
+
+    #[test]
+    fn recalculate_checksums_is_noop_for_borrowed_packet() {
+        let mut packet = network_packet(ECHO_REQUEST);
+        packet
+            .recalculate_checksums(ChecksumFlags::default())
+            .unwrap();
+        assert!(matches!(packet.data, Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn recalculate_checksums_applies_to_owned_network_packet() {
+        let mut packet =
+            unsafe { WinDivertPacket::<layer::NetworkLayer>::new(ECHO_REQUEST.to_vec()) };
+        assert_eq!(&packet.data[CHECKSUM_OFFSET], &[0, 0]);
+        packet
+            .recalculate_checksums(ChecksumFlags::default())
+            .unwrap();
+        assert_ne!(&packet.data[CHECKSUM_OFFSET], &[0, 0]);
+    }
+
+    #[test]
+    fn recalculate_checksums_applies_to_owned_forward_packet() {
+        let mut packet =
+            unsafe { WinDivertPacket::<layer::ForwardLayer>::new(ECHO_REQUEST.to_vec()) };
+        packet
+            .recalculate_checksums(ChecksumFlags::default())
+            .unwrap();
+        assert_ne!(&packet.data[CHECKSUM_OFFSET], &[0, 0]);
+    }
+
+    #[test]
+    fn dec_ttl_then_recalculate_checksums_applies_to_formerly_borrowed_packet() {
+        let mut packet = network_packet(ECHO_REQUEST);
+        assert!(packet.dec_ttl());
+        packet
+            .recalculate_checksums(ChecksumFlags::default())
+            .unwrap();
+        assert_ne!(&packet.data[CHECKSUM_OFFSET], &[0, 0]);
     }
 }

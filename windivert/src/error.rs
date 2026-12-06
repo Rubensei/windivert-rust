@@ -141,6 +141,9 @@ pub enum WinDivertSendError {
     /// WinDivert can't send more than [`WINDIVERT_BATCH_MAX`](windivert_sys::WINDIVERT_BATCH_MAX) packets at once.
     #[error("Provided packet slice is too large")]
     TooManyPackets,
+    /// The packet data is larger than the maximum WinDivert can send in a single call.
+    #[error("Packet data is too large to be sent")]
+    BufferTooLarge,
     /// WinDivert handle was shut down for send operations
     #[error("WinDivert handle was shut down for send operations")]
     ShutdownHandle,
