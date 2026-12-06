@@ -42,7 +42,9 @@ fn main() {
         println!("cargo:rustc-link-lib=dylib=WinDivert");
         compile::dll();
     } else {
-        panic!("Environment variable {LIB_PATH_ARG} not found and feature vendored not enabled, please provide the path to the WinDivert library files or enable the vendored feature to compile from source.");
+        panic!(
+            "Environment variable {LIB_PATH_ARG} not found and feature vendored not enabled, please provide the path to the WinDivert library files or enable the vendored feature to compile from source."
+        );
     }
 }
 

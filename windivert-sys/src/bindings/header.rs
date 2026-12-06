@@ -125,8 +125,23 @@ impl WINDIVERT_IPHDR {
 
 impl Debug for WINDIVERT_IPHDR {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "WINDIVERT_IPHDR {{ header_length: {:?}, version: {:?}, tos: {:?}, length: {:?}, id: {:?}, MF: {:?}, DF: {:?}, fragment_offset: {:?}, ttl: {:?}, protocol: {:?}, checksum: {:?}, src_addr: {:?}, dst_addr: {:?} }}",
-        self.header_length(), self.version(), self.tos, self.length(), self.id(), self.MF(), self.DF(), self.fragment_offset(), self.ttl, self.protocol, self.checksum(), self.src_addr(), self.dst_addr())
+        write!(
+            f,
+            "WINDIVERT_IPHDR {{ header_length: {:?}, version: {:?}, tos: {:?}, length: {:?}, id: {:?}, MF: {:?}, DF: {:?}, fragment_offset: {:?}, ttl: {:?}, protocol: {:?}, checksum: {:?}, src_addr: {:?}, dst_addr: {:?} }}",
+            self.header_length(),
+            self.version(),
+            self.tos,
+            self.length(),
+            self.id(),
+            self.MF(),
+            self.DF(),
+            self.fragment_offset(),
+            self.ttl,
+            self.protocol,
+            self.checksum(),
+            self.src_addr(),
+            self.dst_addr()
+        )
     }
 }
 
@@ -262,7 +277,18 @@ impl WINDIVERT_IPV6HDR {
 
 impl Debug for WINDIVERT_IPV6HDR {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "WINDIVERT_IPV6HDR {{ version: {:?}, traffic_class: {:?}, flow_label: {:?}, length: {:?}, MextHdr: {:?}, hop_limit: {:?}, src_addr: {:?}, dst_addr: {:?} }}", self.version(), self.traffic_class(), self.flow_label(), self.length(), self.next_header, self.hop_limit, self.src_addr(), self.dst_addr())
+        write!(
+            f,
+            "WINDIVERT_IPV6HDR {{ version: {:?}, traffic_class: {:?}, flow_label: {:?}, length: {:?}, MextHdr: {:?}, hop_limit: {:?}, src_addr: {:?}, dst_addr: {:?} }}",
+            self.version(),
+            self.traffic_class(),
+            self.flow_label(),
+            self.length(),
+            self.next_header,
+            self.hop_limit,
+            self.src_addr(),
+            self.dst_addr()
+        )
     }
 }
 
@@ -502,7 +528,24 @@ impl WINDIVERT_TCPHDR {
 
 impl Debug for WINDIVERT_TCPHDR {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "WINDIVERT_TCPHDR {{ src_port: {:?}, dst_port: {:?}, seq_number: {:?}, ACK_number: {:?}, header_length: {:?}, URG: {:?}, ACK: {:?}, PSH: {:?}, RST: {:?}, SYN: {:?}, FIN: {:?}, window: {:?}, checksum: {:?}, urg_ptr: {:?} }}", self.src_port(), self.dst_port(), self.seq_number(), self.ACK_number(), self.header_length(), self.URG(), self.ACK(), self.PSH(), self.RST(), self.SYN(), self.FIN(), self.window(), self.checksum(), self.urg_ptr())
+        write!(
+            f,
+            "WINDIVERT_TCPHDR {{ src_port: {:?}, dst_port: {:?}, seq_number: {:?}, ACK_number: {:?}, header_length: {:?}, URG: {:?}, ACK: {:?}, PSH: {:?}, RST: {:?}, SYN: {:?}, FIN: {:?}, window: {:?}, checksum: {:?}, urg_ptr: {:?} }}",
+            self.src_port(),
+            self.dst_port(),
+            self.seq_number(),
+            self.ACK_number(),
+            self.header_length(),
+            self.URG(),
+            self.ACK(),
+            self.PSH(),
+            self.RST(),
+            self.SYN(),
+            self.FIN(),
+            self.window(),
+            self.checksum(),
+            self.urg_ptr()
+        )
     }
 }
 

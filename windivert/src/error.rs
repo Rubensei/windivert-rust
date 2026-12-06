@@ -1,5 +1,6 @@
 use std::convert::TryFrom;
 use std::ffi::NulError;
+use std::path::PathBuf;
 
 use thiserror::Error;
 use windivert_sys::{WinDivertParam, WinDivertValueError};
@@ -31,6 +32,11 @@ pub enum WinDivertError {
     /// Error indicating that a wrong parameter was used in `WinDivert::set_param()`
     #[error("Invalid parameter for set_param(). Parameter: {0:?}, Value: {1}")]
     Parameter(WinDivertParam, u64),
+    /// Invalid [`WinDivert::install()`](crate::WinDivert::install) path.
+    #[error(
+        "Invalid driver path {0:?}: an absolute path to an existing local driver file is required"
+    )]
+    InvalidDriverPath(PathBuf),
 }
 
 /// Possible errors for [`WinDivertOpen()`](fn@windivert_sys::WinDivertOpen)
@@ -52,10 +58,14 @@ pub enum WinDivertOpenError {
     #[error("An incompatible version of the WinDivert driver is currently loaded")]
     IncompatibleVersion, // 654
     /// The handle was opened with the WINDIVERT_FLAG_NO_INSTALL flag and the WinDivert driver is not already installed.
-    #[error("The handle was opened with the WINDIVERT_FLAG_NO_INSTALL flag and the WinDivert driver is not already installed")]
+    #[error(
+        "The handle was opened with the WINDIVERT_FLAG_NO_INSTALL flag and the WinDivert driver is not already installed"
+    )]
     MissingInstall, // 1060
     /// The WinDivert driver is blocked by security software or you are using a virtualization environment that does not support drivers.
-    #[error("WinDivert driver is blocked by security software or you are using a virtualization environment that does not support drivers")]
+    #[error(
+        "WinDivert driver is blocked by security software or you are using a virtualization environment that does not support drivers"
+    )]
     DriverBlocked, // 1257
     /// This error occurs when the Base Filtering Engine service has been disabled.
     #[error("Base Filtering Engine service has been disabled")]

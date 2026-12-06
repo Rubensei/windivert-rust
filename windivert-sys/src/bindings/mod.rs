@@ -44,7 +44,7 @@ pub const WINDIVERT_MTU_MAX: u32 = 65575;
 /// Alias type for meaningful retur types
 pub type BOOL = core::ffi::c_int;
 
-extern "C" {
+unsafe extern "C" {
     /// Check the official [docs](https://reqrypt.org/windivert-doc.html#divert_open)
     pub fn WinDivertOpen(
         filter: *const core::ffi::c_char,

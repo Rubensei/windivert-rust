@@ -10,7 +10,7 @@ keywords = ["ffi", "windivert", "bindings", "driver"]
 categories = ["external-ffi-bindings"]
 readme = "../README.md"
 license = "LGPL-3.0-or-later"
-edition = "2021"
+edition = "2024"
 rust-version = "1.85"
 
 [features]
@@ -24,7 +24,7 @@ thiserror = "2"
 windivert-sys = { version = "0.11.0-beta.2", path = "../windivert-sys" }
 
 [dev-dependencies]
-mockall = "0.13"
+mockall = "0.15"
 serial_test = "3"
 
 [dependencies.windows]
@@ -32,11 +32,14 @@ version = "0.101"
 features = [
 	"Win32_Foundation",
 	"Win32_Security",
+	"Win32_Storage_FileSystem",
 	"Win32_System_IO",
-	"Win32_System_Registry",
 	"Win32_System_Services",
 	"Win32_System_Threading",
 ]
+
+[dependencies.windows-registry]
+version = "0.101"
 
 [package.metadata.docs.rs]
 default-target = "x86_64-pc-windows-msvc"
