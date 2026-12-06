@@ -11,12 +11,19 @@ and this project adheres to
 ### Fixed
 
 - Fix non capturing layers returning `WinDivertRecvError::NoData` on wait variants of `recv`
+- Fix `WinDivert::install()` error handling reporting success on service start errors.
+- Fix driver event-log registry initialization. Failing to register the event source no longer aborts `WinDivert::install()`.
+- Avoid possible panics in winapi abstraction drops.
 
 ### Changed
 
-- Updated `windows` dependency from 0.62 to 0.101
+- Updated `windows` dependencies to 0.101
 - Removed unused `windows` crate features
-- MSRV updated to 1.85
+- Updated MSRV to 1.85 and rust to 2024 edition
+- **BREAKING**: `WinDivert::install()` requires an absolute path to an existing driver file on a
+  local volume. Added new `WinDivertError::InvalidDriverPath` variant to reflect install path errors.
+- Added `windows-registry` dependency (0.101) and removed the `Win32_System_Registry` feature
+  from `windows`.
 
 ## [Unreleased-sys]
 
@@ -24,10 +31,11 @@ and this project adheres to
 
 - Cross compilation path issues in `windivert-sys` gnu build script.
 - Fix a false error on `WinDivert::uninstall()`
+- Fix missing `WinDivertDllEntry` entry point in the `vendored` gnu dll
 
 ### Changed
 
-- MSRV updated to 1.85
+- Updated MSRV to 1.85 and rust to 2024 edition
 
 ## [sys-0.11.0-beta.2] - 2025-10-11
 

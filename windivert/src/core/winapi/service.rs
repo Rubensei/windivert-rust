@@ -1,192 +1,175 @@
-use std::{
-    mem::MaybeUninit,
-    os::windows::ffi::OsStrExt,
-    path::{Path, PathBuf},
-};
-
 use windows::{
-    core::{w, PCWSTR},
     Win32::{
         Foundation::{
-            ERROR_SERVICE_CANNOT_ACCEPT_CTRL, ERROR_SERVICE_DOES_NOT_EXIST, ERROR_SERVICE_EXISTS,
+            ERROR_SERVICE_ALREADY_RUNNING, ERROR_SERVICE_CANNOT_ACCEPT_CTRL, ERROR_SERVICE_EXISTS,
             ERROR_SERVICE_MARKED_FOR_DELETE, ERROR_SERVICE_NOT_ACTIVE, WIN32_ERROR,
         },
-        System::{
-            Registry::{
-                RegCloseKey, RegCreateKeyExW, RegSetValueExW, HKEY, HKEY_LOCAL_MACHINE,
-                KEY_SET_VALUE, REG_DWORD, REG_OPTION_VOLATILE, REG_SZ,
-            },
-            Services::{
-                CloseServiceHandle, ControlService, CreateServiceW, DeleteService, OpenServiceW,
-                StartServiceW, SC_HANDLE, SERVICE_ALL_ACCESS, SERVICE_CONTROL_STOP,
-                SERVICE_DEMAND_START, SERVICE_ERROR_NORMAL, SERVICE_KERNEL_DRIVER, SERVICE_STATUS,
-            },
+        Storage::FileSystem::DELETE,
+        System::Services::{
+            ControlService, CreateServiceW, DeleteService, OpenServiceW, SC_HANDLE,
+            SERVICE_CONTROL_STOP, SERVICE_DEMAND_START, SERVICE_ERROR_NORMAL,
+            SERVICE_KERNEL_DRIVER, SERVICE_START, SERVICE_STATUS, SERVICE_STOP, StartServiceW,
         },
     },
+    core::{HSTRING, Owned, PCWSTR, w},
 };
-
-use crate::error;
 
 use super::sc_manager::ScManager;
 
+/// Filter out the listed Win32 error codes.
+macro_rules! ok_on_win32_errors {
+    ($result:expr, $($code:expr),+ $(,)?) => {
+        match $result {
+            Err(error)
+                if ::windows::Win32::Foundation::WIN32_ERROR::from_error(&error)
+                    .is_some_and(|code| $(code == $code)||+) =>
+            {
+                Ok(())
+            }
+            result => result,
+        }
+    };
+}
+
 #[derive(Debug)]
 pub(crate) struct WinDivertDriverService {
-    handle: SC_HANDLE,
+    handle: Owned<SC_HANDLE>,
 }
 
 impl WinDivertDriverService {
     const WINDIVERT_DEVICE_NAME: PCWSTR = w!("WinDivert");
 
-    pub fn open(manager: &ScManager) -> Result<Self, windows::core::Error> {
-        let handle = unsafe {
-            OpenServiceW(
-                manager.into(),
-                Self::WINDIVERT_DEVICE_NAME,
-                SERVICE_ALL_ACCESS,
-            )?
-        };
-        Ok(Self { handle })
+    /// Access rights needed to start the driver and mark it for deletion.
+    pub const INSTALL_ACCESS: u32 = SERVICE_START | DELETE.0;
+    /// Access rights needed to stop the driver.
+    pub const UNINSTALL_ACCESS: u32 = SERVICE_STOP;
+
+    pub fn open(manager: &ScManager, access: u32) -> Result<Self, windows::core::Error> {
+        Ok(Self {
+            handle: unsafe {
+                Owned::new(OpenServiceW(
+                    manager.into(),
+                    Self::WINDIVERT_DEVICE_NAME,
+                    access,
+                )?)
+            },
+        })
     }
 
-    pub fn install(manager: &ScManager, path: &Path) -> Result<Self, windows::core::Error> {
-        let path_str = path
-            .as_os_str()
-            .encode_wide()
-            .into_iter()
-            .chain([0])
-            .collect::<Vec<u16>>();
-
-        let handle = unsafe {
-            match CreateServiceW(
+    /// Create the kernel driver service for the image at `path`.
+    /// If the service was created concurrently, it is opened instead.
+    pub fn install(manager: &ScManager, path: &HSTRING) -> Result<Self, windows::core::Error> {
+        let created = unsafe {
+            CreateServiceW(
                 manager.into(),
                 Self::WINDIVERT_DEVICE_NAME,
                 Self::WINDIVERT_DEVICE_NAME,
-                SERVICE_ALL_ACCESS,
+                Self::INSTALL_ACCESS,
                 SERVICE_KERNEL_DRIVER,
                 SERVICE_DEMAND_START,
                 SERVICE_ERROR_NORMAL,
-                PCWSTR::from_raw(path_str.as_ptr()),
+                path,
                 None,
                 None,
                 None,
                 None,
                 None,
-            ) {
-                Ok(handle) => Ok(handle),
-                Err(error) => {
-                    if let Some(ERROR_SERVICE_EXISTS) = WIN32_ERROR::from_error(&error) {
-                        OpenServiceW(
-                            manager.into(),
-                            Self::WINDIVERT_DEVICE_NAME,
-                            SERVICE_ALL_ACCESS,
-                        )
-                    } else {
-                        Err(error)
-                    }
-                }
+            )
+        };
+        match created {
+            // SAFETY: The handle was just returned by `CreateServiceW` and is owned by the current method.
+            Ok(handle) => Ok(Self {
+                handle: unsafe { Owned::new(handle) },
+            }),
+            Err(error) if WIN32_ERROR::from_error(&error) == Some(ERROR_SERVICE_EXISTS) => {
+                Self::open(manager, Self::INSTALL_ACCESS)
             }
-        }?;
-        Ok(Self { handle })
-    }
-
-    pub fn register_event_source(&self, path: &Path) -> Result<(), windows::core::Error> {
-        unsafe {
-            let key = {
-                let mut key: MaybeUninit<HKEY> = MaybeUninit::uninit();
-                RegCreateKeyExW(
-                    HKEY_LOCAL_MACHINE,
-                    w!("System\\CurrentControlSet\\Services\\EventLog\\System\\WinDivert"),
-                    None,
-                    None,
-                    REG_OPTION_VOLATILE,
-                    KEY_SET_VALUE,
-                    None,
-                    key.as_mut_ptr(),
-                    None,
-                )
-                .ok()?;
-
-                key.assume_init()
-            };
-
-            RegSetValueExW(
-                key,
-                w!("EventMessageFile"),
-                None,
-                REG_SZ,
-                Some(path.as_os_str().as_encoded_bytes()),
-            )
-            .ok()?;
-            RegSetValueExW(
-                key,
-                w!("TypesSupported"),
-                None,
-                REG_DWORD,
-                Some(&7u32.to_le_bytes()),
-            )
-            .ok()?;
-
-            RegCloseKey(key).ok()?;
+            Err(error) => Err(error),
         }
-        Ok(())
     }
 
     pub fn start(&self) -> Result<(), windows::core::Error> {
-        unsafe {
-            StartServiceW(self.handle, None).or_else(|error| {
-                if let Some(ERROR_SERVICE_ALREADY_RUNNING) = WIN32_ERROR::from_error(&error) {
-                    Ok(())
-                } else {
-                    Err(error)
-                }
-            })
-        }
+        ok_on_win32_errors!(
+            unsafe { StartServiceW(*self.handle, None) },
+            ERROR_SERVICE_ALREADY_RUNNING
+        )
     }
 
     pub fn mark_for_deletion(&self) -> Result<(), windows::core::Error> {
-        unsafe {
-            DeleteService(self.handle).or_else(|error| {
-                if let Some(ERROR_SERVICE_MARKED_FOR_DELETE) = WIN32_ERROR::from_error(&error) {
-                    Ok(())
-                } else {
-                    Err(error)
-                }
-            })
-        }
+        ok_on_win32_errors!(
+            unsafe { DeleteService(*self.handle) },
+            ERROR_SERVICE_MARKED_FOR_DELETE
+        )
     }
 
     pub fn stop(&self) -> Result<(), windows::core::Error> {
-        unsafe {
-            match ControlService(
-                self.handle,
-                SERVICE_CONTROL_STOP,
-                MaybeUninit::uninit().as_mut_ptr(),
-            ) {
-                Err(error) => {
-                    // The only scenario when a ControlService(SERVICE_CONTROL_STOP)  raises ERROR_SERVICE_CANNOT_ACCEPT_CTRL is if the service is STOP_PENDING
-                    // It's safe to treat it as a success due to how this method is used
-                    if let Some(ERROR_SERVICE_NOT_ACTIVE | ERROR_SERVICE_CANNOT_ACCEPT_CTRL) =
-                        WIN32_ERROR::from_error(&error)
-                    {
-                        Ok(())
-                    } else {
-                        Err(error)
-                    }
-                }
-                _ => Ok(()),
-            }
+        let mut status = SERVICE_STATUS::default();
+        // ControlService(SERVICE_CONTROL_STOP) only fails with ERROR_SERVICE_CANNOT_ACCEPT_CTRL
+        // while the service is STOP_PENDING, so it is treated as success like an already
+        // stopped service.
+        ok_on_win32_errors!(
+            unsafe { ControlService(*self.handle, SERVICE_CONTROL_STOP, &mut status) },
+            ERROR_SERVICE_NOT_ACTIVE,
+            ERROR_SERVICE_CANNOT_ACCEPT_CTRL,
+        )
+    }
+}
+
+/// Registers the WinDivert event-log source pointing at the driver image in `path`.
+pub(crate) fn register_event_source(path: &HSTRING) -> Result<(), windows::core::Error> {
+    let key = windows_registry::LOCAL_MACHINE
+        .options()
+        .create()
+        .write()
+        .volatile()
+        .open(r"System\CurrentControlSet\Services\EventLog\System\WinDivert")?;
+    key.set_hstring("EventMessageFile", path)?;
+    key.set_u32("TypesSupported", 7)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod test {
+    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_INVALID_IMAGE_HASH};
+
+    use super::*;
+
+    fn fail(code: WIN32_ERROR) -> Result<(), windows::core::Error> {
+        Err(windows::core::Error::from_hresult(code.to_hresult()))
+    }
+
+    #[test]
+    fn listed_error_is_ok() {
+        let result = ok_on_win32_errors!(
+            fail(ERROR_SERVICE_ALREADY_RUNNING),
+            ERROR_SERVICE_ALREADY_RUNNING
+        );
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn any_of_several_listed_errors_is_ok() {
+        for code in [ERROR_SERVICE_NOT_ACTIVE, ERROR_SERVICE_CANNOT_ACCEPT_CTRL] {
+            let result = ok_on_win32_errors!(
+                fail(code),
+                ERROR_SERVICE_NOT_ACTIVE,
+                ERROR_SERVICE_CANNOT_ACCEPT_CTRL,
+            );
+            assert!(result.is_ok(), "{code:?} should be treated as success");
         }
     }
-}
 
-impl From<WinDivertDriverService> for SC_HANDLE {
-    fn from(value: WinDivertDriverService) -> Self {
-        value.handle
+    #[test]
+    fn other_errors_are_reported() {
+        for code in [ERROR_INVALID_IMAGE_HASH, ERROR_ACCESS_DENIED] {
+            let error = ok_on_win32_errors!(fail(code), ERROR_SERVICE_ALREADY_RUNNING).unwrap_err();
+            assert_eq!(WIN32_ERROR::from_error(&error), Some(code));
+        }
     }
-}
 
-impl Drop for WinDivertDriverService {
-    fn drop(&mut self) {
-        unsafe { CloseServiceHandle(self.handle).expect("Handle can't be invalid") }
+    #[test]
+    fn success_is_preserved() {
+        let result: Result<(), windows::core::Error> = Ok(());
+        assert!(ok_on_win32_errors!(result, ERROR_SERVICE_ALREADY_RUNNING).is_ok());
     }
 }

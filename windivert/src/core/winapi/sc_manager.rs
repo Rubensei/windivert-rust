@@ -1,29 +1,25 @@
-use windows::Win32::System::Services::{
-    CloseServiceHandle, OpenSCManagerW, SC_HANDLE, SC_MANAGER_ALL_ACCESS,
+use windows::{
+    Win32::System::Services::{OpenSCManagerW, SC_HANDLE},
+    core::Owned,
 };
 
 #[derive(Debug)]
 pub(crate) struct ScManager {
-    handle: SC_HANDLE,
+    handle: Owned<SC_HANDLE>,
 }
 
 impl ScManager {
-    pub fn new() -> Result<Self, windows::core::Error> {
-        let handle = unsafe { OpenSCManagerW(None, None, SC_MANAGER_ALL_ACCESS)? };
-        Ok(Self { handle })
+    /// Opens the local service control manager with the given access rights
+    /// (`SC_MANAGER_*` flags).
+    pub fn new(access: u32) -> Result<Self, windows::core::Error> {
+        Ok(Self {
+            handle: unsafe { Owned::new(OpenSCManagerW(None, None, access)?) },
+        })
     }
 }
 
 impl From<&ScManager> for SC_HANDLE {
     fn from(value: &ScManager) -> Self {
-        value.handle
-    }
-}
-
-impl Drop for ScManager {
-    fn drop(&mut self) {
-        unsafe {
-            CloseServiceHandle(self.handle).expect("Handle can't be invalid");
-        }
+        *value.handle
     }
 }

@@ -62,7 +62,9 @@ pub fn dll() {
             format!(r#"{dylib_save_dir}\WinDivert.lib"#),
         );
     } else {
-        println!("cargo:warning=Environment variable {DLL_OUTPUT_PATH_ARG} not found, compiled dll & lib files will be stored on {out_dir}");
+        println!(
+            "cargo:warning=Environment variable {DLL_OUTPUT_PATH_ARG} not found, compiled dll & lib files will be stored on {out_dir}"
+        );
     };
 }
 

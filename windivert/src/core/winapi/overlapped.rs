@@ -1,10 +1,10 @@
-use std::{ffi::c_void, mem::ManuallyDrop};
+use std::ffi::c_void;
 
 use windows::Win32::{
-    Foundation::{DuplicateHandle, DUPLICATE_SAME_ACCESS, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT},
+    Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT},
     System::{
-        Threading::{GetCurrentProcess, WaitForSingleObject},
         IO::{CancelIo, GetOverlappedResult, OVERLAPPED},
+        Threading::WaitForSingleObject,
     },
 };
 
@@ -13,16 +13,18 @@ use super::tls::TlsIndex;
 #[cfg(test)]
 use mockall::automock;
 
+#[cfg_attr(test, allow(dead_code))]
 pub(crate) struct Overlapped {
     inner: OVERLAPPED,
     handle: HANDLE,
 }
 
 #[cfg_attr(test, automock)]
+#[cfg_attr(test, allow(dead_code))]
 impl Overlapped {
     pub fn init(handle: &HANDLE, tls_index: &TlsIndex) -> Result<Self, windows::core::Error> {
         Ok(Self {
-            inner: unsafe {
+            inner: {
                 let mut inner = OVERLAPPED::default();
                 inner.hEvent = tls_index.get_or_init_event()?;
                 inner

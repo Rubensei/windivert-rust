@@ -1,6 +1,6 @@
 use std::{
     borrow::Cow,
-    ffi::{c_void, CString},
+    ffi::{CString, c_void},
     marker::PhantomData,
     mem::MaybeUninit,
     path::Path,
@@ -8,13 +8,16 @@ use std::{
 };
 
 use windows::{
-    core::BOOL,
-    Win32::Foundation::{ERROR_IO_PENDING, ERROR_SERVICE_DOES_NOT_EXIST, HANDLE, WIN32_ERROR},
+    Win32::{
+        Foundation::{ERROR_IO_PENDING, ERROR_SERVICE_DOES_NOT_EXIST, HANDLE, WIN32_ERROR},
+        System::Services::{SC_MANAGER_CONNECT, SC_MANAGER_CREATE_SERVICE},
+    },
+    core::{BOOL, HSTRING},
 };
 
 use windivert_sys::{
-    address::WINDIVERT_ADDRESS, WinDivertClose, WinDivertGetParam, WinDivertParam,
-    WinDivertSetParam, WinDivertShutdown, WinDivertShutdownMode,
+    WinDivertClose, WinDivertGetParam, WinDivertParam, WinDivertSetParam, WinDivertShutdown,
+    WinDivertShutdownMode, address::WINDIVERT_ADDRESS,
 };
 
 #[cfg(test)]
@@ -30,13 +33,17 @@ use crate::core::winapi::overlapped::MockOverlapped as Overlapped;
 use crate::core::winapi::overlapped::Overlapped;
 
 use crate::core::winapi::{
-    mutex::InstallMutex, sc_manager::ScManager, service::WinDivertDriverService, tls::TlsIndex,
+    mutex::InstallMutex,
+    sc_manager::ScManager,
+    service::{WinDivertDriverService, register_event_source},
+    tls::TlsIndex,
 };
 use crate::layer;
 use crate::prelude::*;
 
 mod flow;
 mod forward;
+mod install;
 mod network;
 mod reflect;
 mod socket;
@@ -371,30 +378,36 @@ impl WinDivert<()> {
     /// Maximum number of packets that can be captured/sent in a single batched operation
     pub const MAX_BATCH: u8 = windivert_sys::WINDIVERT_BATCH_MAX as u8;
 
-    /// Method to manually install WinDivert driver.
-    /// This method allow installing a sys file not located on the same folder as the dll
+    /// Manually installs and starts the WinDivert driver from the provided absolute path.
     pub fn install(path: &Path) -> Result<(), WinDivertError> {
+        install::validate_driver_path(path)?;
+        let path = HSTRING::from(path);
+
         let mut mutex = InstallMutex::new()?;
         let _guard = mutex.lock()?;
 
-        let manager = ScManager::new()?;
-
-        if let Err(error) = WinDivertDriverService::open(&manager) {
-            if let Some(ERROR_SERVICE_DOES_NOT_EXIST) = WIN32_ERROR::from_error(&error) {
-                let service = WinDivertDriverService::install(&manager, path)?;
-                service.register_event_source(path)?;
+        let manager = ScManager::new(SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE)?;
+        match WinDivertDriverService::open(&manager, WinDivertDriverService::INSTALL_ACCESS) {
+            Ok(service) => service.start()?,
+            Err(error) if WIN32_ERROR::from_error(&error) == Some(ERROR_SERVICE_DOES_NOT_EXIST) => {
+                let service = WinDivertDriverService::install(&manager, &path)?;
+                // The event source only affects how driver events are rendered in the event log
+                // A failure must not prevent loading the driver
+                let _ = register_event_source(&path);
                 service.start()?;
                 service.mark_for_deletion()?;
             }
+            Err(error) => return Err(error.into()),
         }
-
+        drop(_guard);
         Ok(())
     }
 
     /// Method that tries to uninstall WinDivert driver.
     pub fn uninstall() -> Result<(), WinDivertError> {
-        let manager = ScManager::new()?;
-        let service = WinDivertDriverService::open(&manager)?;
+        let manager = ScManager::new(SC_MANAGER_CONNECT)?;
+        let service =
+            WinDivertDriverService::open(&manager, WinDivertDriverService::UNINSTALL_ACCESS)?;
         service.stop()?;
         Ok(())
     }

@@ -24,7 +24,7 @@ impl<'a> WinDivertPacket<'a, layer::NetworkLayer> {
     /// `address` is zeroed, user must fill it with correct data before sending.
     pub unsafe fn new(data: Vec<u8>) -> Self {
         Self {
-            address: WinDivertAddress::<layer::NetworkLayer>::new(),
+            address: unsafe { WinDivertAddress::<layer::NetworkLayer>::new() },
             data: Cow::from(data),
         }
     }
@@ -32,7 +32,7 @@ impl<'a> WinDivertPacket<'a, layer::NetworkLayer> {
     /// Recalculate the checksums of the packet
     /// This is a noop if the packet is not owned.
     pub fn recalculate_checksums(&mut self, flags: ChecksumFlags) -> Result<(), WinDivertError> {
-        if let Cow::Owned(ref mut data) = self.data.borrow_mut() {
+        if let Cow::Owned(data) = self.data.borrow_mut() {
             unsafe {
                 BOOL(WinDivertHelperCalcChecksums(
                     data.as_mut_ptr() as *mut c_void,
@@ -63,7 +63,7 @@ impl<'a> WinDivertPacket<'a, layer::ForwardLayer> {
     /// `address` is zeroed, user must fill it with correct data before sending.
     pub unsafe fn new(data: Vec<u8>) -> Self {
         Self {
-            address: WinDivertAddress::<layer::ForwardLayer>::new(),
+            address: unsafe { WinDivertAddress::<layer::ForwardLayer>::new() },
             data: Cow::from(data),
         }
     }
@@ -71,7 +71,7 @@ impl<'a> WinDivertPacket<'a, layer::ForwardLayer> {
     /// Recalculate the checksums of the packet
     /// This is a noop if the packet is not owned.
     pub fn recalculate_checksums(&mut self, flags: ChecksumFlags) -> Result<(), WinDivertError> {
-        if let Cow::Owned(ref mut data) = self.data.borrow_mut() {
+        if let Cow::Owned(data) = self.data.borrow_mut() {
             unsafe {
                 BOOL(WinDivertHelperCalcChecksums(
                     data.as_mut_ptr() as *mut c_void,

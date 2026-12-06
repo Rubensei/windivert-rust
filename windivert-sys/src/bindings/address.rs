@@ -281,7 +281,21 @@ impl Debug for WINDIVERT_ADDRESS {
                 format!("{:?}", unsafe { self.union_field.Reflect })
             }
         };
-        write!(f, "WINDIVERT_ADDRESS {{ Timestamp: {:?}, Layer: {:?}, Event: {:?}, Sniffed: {:?}, Outbound: {:?}, Loopback: {:?}, Impostor: {:?}, IPv6: {:?}, IPChecksum: {:?}, TCPChecksum: {:?}, UDPChecksum: {:?}, {}}}",
-        self.timestamp, self.layer(), self.event(), self.sniffed(), self.outbound(), self.loopback(), self.impostor(), self.ipv6(), self.ipchecksum(), self.tcpchecksum(), self.udpchecksum(), union_str)
+        write!(
+            f,
+            "WINDIVERT_ADDRESS {{ Timestamp: {:?}, Layer: {:?}, Event: {:?}, Sniffed: {:?}, Outbound: {:?}, Loopback: {:?}, Impostor: {:?}, IPv6: {:?}, IPChecksum: {:?}, TCPChecksum: {:?}, UDPChecksum: {:?}, {}}}",
+            self.timestamp,
+            self.layer(),
+            self.event(),
+            self.sniffed(),
+            self.outbound(),
+            self.loopback(),
+            self.impostor(),
+            self.ipv6(),
+            self.ipchecksum(),
+            self.tcpchecksum(),
+            self.udpchecksum(),
+            union_str
+        )
     }
 }
