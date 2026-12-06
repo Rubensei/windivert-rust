@@ -1,14 +1,16 @@
 use windows::{
     Win32::{
         Foundation::{
-            ERROR_SERVICE_ALREADY_RUNNING, ERROR_SERVICE_CANNOT_ACCEPT_CTRL, ERROR_SERVICE_EXISTS,
-            ERROR_SERVICE_MARKED_FOR_DELETE, ERROR_SERVICE_NOT_ACTIVE, WIN32_ERROR,
+            ERROR_SERVICE_ALREADY_RUNNING, ERROR_SERVICE_CANNOT_ACCEPT_CTRL,
+            ERROR_SERVICE_DISABLED, ERROR_SERVICE_EXISTS, ERROR_SERVICE_MARKED_FOR_DELETE,
+            ERROR_SERVICE_NOT_ACTIVE, WIN32_ERROR,
         },
         Storage::FileSystem::DELETE,
         System::Services::{
-            ControlService, CreateServiceW, DeleteService, OpenServiceW, SC_HANDLE,
-            SERVICE_CONTROL_STOP, SERVICE_DEMAND_START, SERVICE_ERROR_NORMAL,
-            SERVICE_KERNEL_DRIVER, SERVICE_START, SERVICE_STATUS, SERVICE_STOP, StartServiceW,
+            ControlService, CreateServiceW, DeleteService, OpenServiceW, QueryServiceStatus,
+            SC_HANDLE, SERVICE_CONTROL_STOP, SERVICE_DEMAND_START, SERVICE_ERROR_NORMAL,
+            SERVICE_KERNEL_DRIVER, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START,
+            SERVICE_STATUS, SERVICE_STOP, StartServiceW,
         },
     },
     core::{HSTRING, Owned, PCWSTR, w},
@@ -39,8 +41,8 @@ pub(crate) struct WinDivertDriverService {
 impl WinDivertDriverService {
     const WINDIVERT_DEVICE_NAME: PCWSTR = w!("WinDivert");
 
-    /// Access rights needed to start the driver and mark it for deletion.
-    pub const INSTALL_ACCESS: u32 = SERVICE_START | DELETE.0;
+    /// Access rights needed to start the driver, check that it is running and mark it for deletion.
+    pub const INSTALL_ACCESS: u32 = SERVICE_START | SERVICE_QUERY_STATUS | DELETE.0;
     /// Access rights needed to stop the driver.
     pub const UNINSTALL_ACCESS: u32 = SERVICE_STOP;
 
@@ -88,11 +90,25 @@ impl WinDivertDriverService {
         }
     }
 
+    /// Start the driver service
+    /// Succeeds if it is already running.
     pub fn start(&self) -> Result<(), windows::core::Error> {
-        ok_on_win32_errors!(
-            unsafe { StartServiceW(*self.handle, None) },
-            ERROR_SERVICE_ALREADY_RUNNING
-        )
+        match unsafe { StartServiceW(*self.handle, None) } {
+            // Service reports disabled when marked for deletion
+            Err(error) if Some(ERROR_SERVICE_DISABLED) == WIN32_ERROR::from_error(&error) => {
+                match self.is_running() {
+                    Ok(true) => Ok(()),
+                    Ok(false) | Err(_) => Err(error),
+                }
+            }
+            result => ok_on_win32_errors!(result, ERROR_SERVICE_ALREADY_RUNNING),
+        }
+    }
+
+    fn is_running(&self) -> Result<bool, windows::core::Error> {
+        let mut status = SERVICE_STATUS::default();
+        unsafe { QueryServiceStatus(*self.handle, &mut status)? };
+        Ok(status.dwCurrentState == SERVICE_RUNNING)
     }
 
     pub fn mark_for_deletion(&self) -> Result<(), windows::core::Error> {
