@@ -108,6 +108,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "calls WinDivertHelper*, unsupported by Miri")]
     fn dec_ttl_on_borrowed_packet_copies_and_leaves_original_untouched() {
         let mut packet = network_packet(ECHO_REQUEST);
         assert_eq!(ECHO_REQUEST[TTL_OFFSET], 64);
@@ -118,6 +119,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "calls WinDivertHelper*, unsupported by Miri")]
     fn dec_ttl_returns_false_when_ttl_would_expire() {
         let mut data = ECHO_REQUEST.to_vec();
         data[TTL_OFFSET] = 1;
@@ -136,6 +138,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "calls WinDivertHelper*, unsupported by Miri")]
     fn recalculate_checksums_applies_to_owned_network_packet() {
         let mut packet =
             unsafe { WinDivertPacket::<layer::NetworkLayer>::new(ECHO_REQUEST.to_vec()) };
@@ -147,6 +150,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "calls WinDivertHelper*, unsupported by Miri")]
     fn recalculate_checksums_applies_to_owned_forward_packet() {
         let mut packet =
             unsafe { WinDivertPacket::<layer::ForwardLayer>::new(ECHO_REQUEST.to_vec()) };
@@ -157,6 +161,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "calls WinDivertHelper*, unsupported by Miri")]
     fn dec_ttl_then_recalculate_checksums_applies_to_formerly_borrowed_packet() {
         let mut packet = network_packet(ECHO_REQUEST);
         assert!(packet.dec_ttl());

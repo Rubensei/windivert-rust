@@ -41,6 +41,7 @@ mod test {
     use super::TlsIndex;
 
     #[test]
+    #[cfg_attr(miri, ignore = "CreateEventW is not supported by Miri")]
     fn get_event_twice_returns_same_event() {
         let tls = TlsIndex::alloc_tls();
         assert!(tls.is_ok());

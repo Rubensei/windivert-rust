@@ -179,241 +179,279 @@ impl TryFrom<WIN32_ERROR> for WinDivertSendError {
 mod test {
     use std::ffi::c_void;
 
-    use serial_test::serial;
     use windivert_sys::WinDivertFlags;
-    use windows::Win32::Foundation::{SetLastError, WIN32_ERROR};
+    use windows::Win32::Foundation::{HANDLE, SetLastError, WIN32_ERROR};
+    use windows::core::BOOL;
 
-    use crate::core::MockSysWrapper as SysWrapper;
+    use crate::core::backend::MockDivertBackend;
+    use crate::divert::DivertInner;
     use crate::prelude::*;
 
-    #[test]
-    #[serial]
-    fn test_error_open_missing_sys() {
-        let ctx = SysWrapper::new_context();
-        ctx.expect().returning(|| {
-            let mut sys_wrapper = SysWrapper::default();
-            sys_wrapper
-                .expect_WinDivertOpen()
-                .returning(|_, _, _, _| unsafe {
-                    SetLastError(WIN32_ERROR(2u32));
-                    std::ptr::null_mut::<c_void>()
-                });
-            sys_wrapper
-        });
-        let divert = WinDivert::network("false", 0, WinDivertFlags::default());
-        assert!(divert.is_err());
-        let error = divert.unwrap_err();
-        assert!(matches!(
-            error,
-            WinDivertError::Open(WinDivertOpenError::MissingSYS),
-        ))
+    fn open_failing_with(code: u32) -> WinDivertError {
+        let mut backend = MockDivertBackend::new();
+        backend
+            .expect_open()
+            .times(1)
+            .returning(move |_, _, _, _| unsafe {
+                SetLastError(WIN32_ERROR(code));
+                HANDLE(std::ptr::null_mut::<c_void>())
+            });
+        match DivertInner::<NetworkLayer, _>::new(
+            backend,
+            "false",
+            WinDivertLayer::Network,
+            0,
+            WinDivertFlags::default(),
+        ) {
+            Ok(_) => panic!("open should have failed"),
+            Err(error) => error,
+        }
     }
 
-    #[test]
-    #[serial]
-    fn test_error_open_access_denied() {
-        let ctx = SysWrapper::new_context();
-        ctx.expect().returning(|| {
-            let mut sys_wrapper = SysWrapper::default();
-            sys_wrapper
-                .expect_WinDivertOpen()
-                .returning(|_, _, _, _| unsafe {
-                    SetLastError(WIN32_ERROR(5u32));
-                    std::ptr::null_mut::<c_void>()
-                });
-            sys_wrapper
-        });
-        let divert = WinDivert::network("false", 0, WinDivertFlags::default());
-        assert!(divert.is_err());
-        let error = divert.unwrap_err();
-        assert!(matches!(
-            error,
-            WinDivertError::Open(WinDivertOpenError::AccessDenied),
-        ))
-    }
-
-    #[test]
-    #[serial]
-    fn test_error_open_invalid_parameter() {
-        let ctx = SysWrapper::new_context();
-        ctx.expect().returning(|| {
-            let mut sys_wrapper = SysWrapper::default();
-            sys_wrapper
-                .expect_WinDivertOpen()
-                .returning(|_, _, _, _| unsafe {
-                    SetLastError(WIN32_ERROR(87u32));
-                    std::ptr::null_mut::<c_void>()
-                });
-            sys_wrapper
-        });
-        let divert = WinDivert::network("false", 0, WinDivertFlags::default());
-        assert!(divert.is_err());
-        let error = divert.unwrap_err();
-        assert!(matches!(
-            error,
-            WinDivertError::Open(WinDivertOpenError::InvalidParameter),
-        ))
-    }
-
-    #[test]
-    #[serial]
-    fn test_error_open_invalid_image_hash() {
-        let ctx = SysWrapper::new_context();
-        ctx.expect().returning(|| {
-            let mut sys_wrapper = SysWrapper::default();
-            sys_wrapper
-                .expect_WinDivertOpen()
-                .returning(|_, _, _, _| unsafe {
-                    SetLastError(WIN32_ERROR(577u32));
-                    std::ptr::null_mut::<c_void>()
-                });
-            sys_wrapper
-        });
-        let divert = WinDivert::network("false", 0, WinDivertFlags::default());
-        assert!(divert.is_err());
-        let error = divert.unwrap_err();
-        assert!(matches!(
-            error,
-            WinDivertError::Open(WinDivertOpenError::InvalidImageHash),
-        ))
-    }
-
-    #[test]
-    #[serial]
-    fn test_error_open_incompatible_version() {
-        let ctx = SysWrapper::new_context();
-        ctx.expect().returning(|| {
-            let mut sys_wrapper = SysWrapper::default();
-            sys_wrapper
-                .expect_WinDivertOpen()
-                .returning(|_, _, _, _| unsafe {
-                    SetLastError(WIN32_ERROR(654u32));
-                    std::ptr::null_mut::<c_void>()
-                });
-            sys_wrapper
-        });
-        let divert = WinDivert::network("false", 0, WinDivertFlags::default());
-        assert!(divert.is_err());
-        let error = divert.unwrap_err();
-        assert!(matches!(
-            error,
-            WinDivertError::Open(WinDivertOpenError::IncompatibleVersion),
-        ))
-    }
-
-    #[test]
-    #[serial]
-    fn test_error_open_missing_install() {
-        let ctx = SysWrapper::new_context();
-        ctx.expect().returning(|| {
-            let mut sys_wrapper = SysWrapper::default();
-            sys_wrapper
-                .expect_WinDivertOpen()
-                .returning(|_, _, _, _| unsafe {
-                    SetLastError(WIN32_ERROR(1060u32));
-                    std::ptr::null_mut::<c_void>()
-                });
-            sys_wrapper
-        });
-        let divert = WinDivert::network("false", 0, WinDivertFlags::default());
-        assert!(divert.is_err());
-        let error = divert.unwrap_err();
-        assert!(matches!(
-            error,
-            WinDivertError::Open(WinDivertOpenError::MissingInstall),
-        ))
-    }
-
-    #[test]
-    #[serial]
-    fn test_error_open_driver_blocked() {
-        let ctx = SysWrapper::new_context();
-        ctx.expect().returning(|| {
-            let mut sys_wrapper = SysWrapper::default();
-            sys_wrapper
-                .expect_WinDivertOpen()
-                .returning(|_, _, _, _| unsafe {
-                    SetLastError(WIN32_ERROR(1257u32));
-                    std::ptr::null_mut::<c_void>()
-                });
-            sys_wrapper
-        });
-        let divert = WinDivert::network("false", 0, WinDivertFlags::default());
-        assert!(divert.is_err());
-        let error = divert.unwrap_err();
-        assert!(matches!(
-            error,
-            WinDivertError::Open(WinDivertOpenError::DriverBlocked),
-        ))
-    }
-
-    #[test]
-    #[serial]
-    fn test_error_open_base_filtering_engine_disabled() {
-        let ctx = SysWrapper::new_context();
-        ctx.expect().returning(|| {
-            let mut sys_wrapper = SysWrapper::default();
-            sys_wrapper
-                .expect_WinDivertOpen()
-                .returning(|_, _, _, _| unsafe {
-                    SetLastError(WIN32_ERROR(1753u32));
-                    std::ptr::null_mut::<c_void>()
-                });
-            sys_wrapper
-        });
-        let divert = WinDivert::network("false", 0, WinDivertFlags::default());
-        assert!(divert.is_err());
-        let error = divert.unwrap_err();
-        assert!(matches!(
-            error,
-            WinDivertError::Open(WinDivertOpenError::BaseFilteringEngineDisabled),
-        ))
-    }
-
-    #[test]
-    #[serial]
-    fn test_error_open_sys_error() {
-        let ctx = SysWrapper::new_context();
-        ctx.expect().returning(|| {
-            let mut sys_wrapper = SysWrapper::default();
-            sys_wrapper
-                .expect_WinDivertOpen()
-                .returning(|_, _, _, _| unsafe {
-                    SetLastError(WIN32_ERROR(1u32));
-                    std::ptr::null_mut::<c_void>()
-                });
-            sys_wrapper
-        });
-        let divert = WinDivert::network("false", 0, WinDivertFlags::default());
-        assert!(divert.is_err());
-        let error = divert.unwrap_err();
-        assert!(matches!(error, WinDivertError::OSError(_),))
-    }
-
-    #[test]
-    #[serial]
-    fn test_error_recv_insufficient_buffer() {
-        let ctx = SysWrapper::new_context();
-        ctx.expect().returning(|| {
-            let mut sys_wrapper = SysWrapper::default();
-            sys_wrapper
-                .expect_WinDivertOpen()
-                .returning(|_, _, _, _| 1usize as *mut c_void);
-            sys_wrapper
-                .expect_WinDivertRecv()
-                .returning(|_, _, _, _, _| unsafe {
-                    SetLastError(WIN32_ERROR(122u32));
-                    0
-                });
-            sys_wrapper
-        });
-        let divert = WinDivert::network("false", 0, WinDivertFlags::default());
-        assert!(divert.is_ok());
-        let divert = divert.unwrap();
+    fn recv_failing_with(code: u32) -> WinDivertError {
+        let mut backend = MockDivertBackend::new();
+        backend
+            .expect_open()
+            .times(1)
+            .returning(|_, _, _, _| HANDLE(1usize as *mut c_void));
+        backend
+            .expect_recv()
+            .times(1)
+            .returning(move |_, _, _, _, _| unsafe {
+                SetLastError(WIN32_ERROR(code));
+                BOOL(0)
+            });
+        let divert = DivertInner::<NetworkLayer, _>::new(
+            backend,
+            "false",
+            WinDivertLayer::Network,
+            0,
+            WinDivertFlags::default(),
+        )
+        .expect("open should succeed");
         let mut buffer = vec![0; 1500];
-        let packet = divert.recv(&mut buffer[..]);
-        assert!(packet.is_err());
-        let error = packet.unwrap_err();
+        divert
+            .recv(&mut buffer[..])
+            .expect_err("recv should have failed")
+    }
+
+    fn send_divert(backend: MockDivertBackend) -> DivertInner<NetworkLayer, MockDivertBackend> {
+        let mut backend = backend;
+        backend
+            .expect_open()
+            .times(1)
+            .returning(|_, _, _, _| HANDLE(1usize as *mut c_void));
+        DivertInner::<NetworkLayer, _>::new(
+            backend,
+            "false",
+            WinDivertLayer::Network,
+            0,
+            WinDivertFlags::default(),
+        )
+        .expect("open should succeed")
+    }
+
+    fn test_packet() -> WinDivertPacket<'static, NetworkLayer> {
+        WinDivertPacket {
+            address: unsafe { WinDivertAddress::<NetworkLayer>::new() },
+            data: std::borrow::Cow::Borrowed(crate::test_data::ECHO_REQUEST),
+        }
+    }
+
+    fn send_failing_with(code: u32) -> WinDivertError {
+        let mut backend = MockDivertBackend::new();
+        backend
+            .expect_send()
+            .times(1)
+            .returning(move |_, _, _, _, _| unsafe {
+                SetLastError(WIN32_ERROR(code));
+                BOOL(0)
+            });
+        send_divert(backend)
+            .send(&test_packet())
+            .expect_err("send should have failed")
+    }
+
+    fn send_ex_failing_with(code: u32) -> WinDivertError {
+        let mut backend = MockDivertBackend::new();
+        backend
+            .expect_send_ex()
+            .times(1)
+            .returning(move |_, _, _, _, _, _, _, _| unsafe {
+                SetLastError(WIN32_ERROR(code));
+                BOOL(0)
+            });
+        send_divert(backend)
+            .send_ex(&[test_packet()])
+            .expect_err("send_ex should have failed")
+    }
+
+    #[test]
+    fn test_error_send_host_unreachable() {
+        assert!(matches!(
+            send_failing_with(1232),
+            WinDivertError::Send(WinDivertSendError::HostUnrachable)
+        ));
+    }
+
+    #[test]
+    fn test_error_send_shutdown_handle() {
+        assert!(matches!(
+            send_failing_with(232),
+            WinDivertError::Send(WinDivertSendError::ShutdownHandle)
+        ));
+    }
+
+    #[test]
+    fn test_error_send_sys_error() {
+        assert!(matches!(send_failing_with(2), WinDivertError::OSError(_)));
+    }
+
+    #[test]
+    fn test_error_send_ex_host_unreachable() {
+        assert!(matches!(
+            send_ex_failing_with(1232),
+            WinDivertError::Send(WinDivertSendError::HostUnrachable)
+        ));
+    }
+
+    #[test]
+    fn test_error_send_ex_shutdown_handle() {
+        assert!(matches!(
+            send_ex_failing_with(232),
+            WinDivertError::Send(WinDivertSendError::ShutdownHandle)
+        ));
+    }
+
+    #[test]
+    fn test_error_send_ex_sys_error() {
+        assert!(matches!(
+            send_ex_failing_with(2),
+            WinDivertError::OSError(_)
+        ));
+    }
+
+    #[test]
+    fn test_error_send_ex_too_many_packets_does_not_call_driver() {
+        let mut backend = MockDivertBackend::new();
+        backend.expect_send_ex().times(0);
+        let divert = send_divert(backend);
+        let packets: Vec<_> = (0..=WinDivert::MAX_BATCH as usize)
+            .map(|_| test_packet())
+            .collect();
+        assert_eq!(packets.len(), 256);
+        let error = divert.send_ex(&packets).unwrap_err();
+        assert!(matches!(
+            error,
+            WinDivertError::Send(WinDivertSendError::TooManyPackets)
+        ));
+    }
+
+    #[test]
+    fn test_send_error_from_win32_error() {
+        assert!(matches!(
+            WinDivertSendError::try_from(WIN32_ERROR(1232)),
+            Ok(WinDivertSendError::HostUnrachable)
+        ));
+        assert!(matches!(
+            WinDivertSendError::try_from(WIN32_ERROR(232)),
+            Ok(WinDivertSendError::ShutdownHandle)
+        ));
+        assert!(WinDivertSendError::try_from(WIN32_ERROR(5)).is_err());
+    }
+
+    #[test]
+    fn test_send_error_display() {
+        assert_eq!(
+            WinDivertSendError::TooManyPackets.to_string(),
+            "Provided packet slice is too large"
+        );
+        assert_eq!(
+            WinDivertSendError::BufferTooLarge.to_string(),
+            "Packet data is too large to be sent"
+        );
+    }
+    #[test]
+    fn test_error_open_missing_sys() {
+        let error = open_failing_with(2);
+        assert!(matches!(
+            error,
+            WinDivertError::Open(WinDivertOpenError::MissingSYS)
+        ));
+    }
+
+    #[test]
+    fn test_error_open_access_denied() {
+        let error = open_failing_with(5);
+        assert!(matches!(
+            error,
+            WinDivertError::Open(WinDivertOpenError::AccessDenied)
+        ));
+    }
+
+    #[test]
+    fn test_error_open_invalid_parameter() {
+        let error = open_failing_with(87);
+        assert!(matches!(
+            error,
+            WinDivertError::Open(WinDivertOpenError::InvalidParameter)
+        ));
+    }
+
+    #[test]
+    fn test_error_open_invalid_image_hash() {
+        let error = open_failing_with(577);
+        assert!(matches!(
+            error,
+            WinDivertError::Open(WinDivertOpenError::InvalidImageHash)
+        ));
+    }
+
+    #[test]
+    fn test_error_open_incompatible_version() {
+        let error = open_failing_with(654);
+        assert!(matches!(
+            error,
+            WinDivertError::Open(WinDivertOpenError::IncompatibleVersion)
+        ));
+    }
+
+    #[test]
+    fn test_error_open_missing_install() {
+        let error = open_failing_with(1060);
+        assert!(matches!(
+            error,
+            WinDivertError::Open(WinDivertOpenError::MissingInstall)
+        ));
+    }
+
+    #[test]
+    fn test_error_open_driver_blocked() {
+        let error = open_failing_with(1257);
+        assert!(matches!(
+            error,
+            WinDivertError::Open(WinDivertOpenError::DriverBlocked)
+        ));
+    }
+
+    #[test]
+    fn test_error_open_base_filtering_engine_disabled() {
+        let error = open_failing_with(1753);
+        assert!(matches!(
+            error,
+            WinDivertError::Open(WinDivertOpenError::BaseFilteringEngineDisabled)
+        ));
+    }
+
+    #[test]
+    fn test_error_open_sys_error() {
+        let error = open_failing_with(1);
+        assert!(matches!(error, WinDivertError::OSError(_)));
+    }
+
+    #[test]
+    fn test_error_recv_insufficient_buffer() {
+        let error = recv_failing_with(122);
         assert!(matches!(
             error,
             WinDivertError::Recv(WinDivertRecvError::InsufficientBuffer)
@@ -421,29 +459,8 @@ mod test {
     }
 
     #[test]
-    #[serial]
     fn test_error_recv_no_data() {
-        let ctx = SysWrapper::new_context();
-        ctx.expect().returning(|| {
-            let mut sys_wrapper = SysWrapper::default();
-            sys_wrapper
-                .expect_WinDivertOpen()
-                .returning(|_, _, _, _| 1usize as *mut c_void);
-            sys_wrapper
-                .expect_WinDivertRecv()
-                .returning(|_, _, _, _, _| unsafe {
-                    SetLastError(WIN32_ERROR(232u32));
-                    0
-                });
-            sys_wrapper
-        });
-        let divert = WinDivert::network("false", 0, WinDivertFlags::default());
-        assert!(divert.is_ok());
-        let divert = divert.unwrap();
-        let mut buffer = vec![0; 1500];
-        let packet = divert.recv(&mut buffer[..]);
-        assert!(packet.is_err());
-        let error = packet.unwrap_err();
+        let error = recv_failing_with(232);
         assert!(matches!(
             error,
             WinDivertError::Recv(WinDivertRecvError::NoData)
@@ -451,30 +468,8 @@ mod test {
     }
 
     #[test]
-    #[serial]
     fn test_error_recv_sys_error() {
-        let ctx = SysWrapper::new_context();
-        ctx.expect().returning(|| {
-            let mut sys_wrapper = SysWrapper::default();
-            sys_wrapper
-                .expect_WinDivertOpen()
-                .returning(|_, _, _, _| 1usize as *mut c_void);
-            sys_wrapper
-                .expect_WinDivertRecv()
-                .returning(|_, _, _, _, _| unsafe {
-                    SetLastError(WIN32_ERROR(2u32));
-                    0
-                });
-            sys_wrapper
-        });
-        let divert = WinDivert::network("false", 0, WinDivertFlags::default());
-        assert!(divert.is_ok());
-        let divert = divert.unwrap();
-        let mut buffer = vec![0; 1500];
-        let packet = divert.recv(&mut buffer[..]);
-        assert!(packet.is_err());
-        eprintln!("{:?}", packet);
-        let error = packet.unwrap_err();
+        let error = recv_failing_with(2);
         assert!(matches!(error, WinDivertError::OSError(_)));
     }
 }
