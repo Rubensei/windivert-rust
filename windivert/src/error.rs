@@ -213,7 +213,7 @@ mod test {
         backend
             .expect_open()
             .times(1)
-            .returning(|_, _, _, _| HANDLE(1usize as *mut c_void));
+            .returning(|_, _, _, _| HANDLE(std::ptr::without_provenance_mut::<c_void>(1)));
         backend
             .expect_recv()
             .times(1)
@@ -240,7 +240,7 @@ mod test {
         backend
             .expect_open()
             .times(1)
-            .returning(|_, _, _, _| HANDLE(1usize as *mut c_void));
+            .returning(|_, _, _, _| HANDLE(std::ptr::without_provenance_mut::<c_void>(1)));
         DivertInner::<NetworkLayer, _>::new(
             backend,
             "false",

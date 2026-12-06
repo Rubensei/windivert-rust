@@ -181,7 +181,7 @@ mod tests {
 
     fn setup_divert(backend: MockDivertBackend) -> DivertInner<NetworkLayer, MockDivertBackend> {
         DivertInner {
-            handle: Arc::new(HANDLE(1usize as *mut c_void)),
+            handle: Arc::new(HANDLE(std::ptr::without_provenance_mut::<c_void>(1))),
             tls_index: TlsIndex::alloc_tls().unwrap(),
             backend,
             _layer: PhantomData::<NetworkLayer>,
