@@ -377,6 +377,8 @@ impl<L: layer::WinDivertLayerTrait> WinDivert<L> {
 impl WinDivert<()> {
     /// Maximum number of packets that can be captured/sent in a single batched operation
     pub const MAX_BATCH: u8 = windivert_sys::WINDIVERT_BATCH_MAX as u8;
+    /// Maximum size of Windivert buffer
+    pub const MAX_PACKET_SIZE: usize = windivert_sys::WINDIVERT_MTU_MAX as usize;
 
     /// Manually installs and starts the WinDivert driver from the provided absolute path.
     pub fn install(path: &Path) -> Result<(), WinDivertError> {
