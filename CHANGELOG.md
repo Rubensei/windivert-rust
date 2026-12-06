@@ -31,6 +31,7 @@ and this project adheres to
 
 - Cross compilation path issues in `windivert-sys` gnu build script.
 - Fix a false error on `WinDivert::uninstall()`
+- Fix missing `WinDivertDllEntry` entry point in the `vendored` gnu dll
 
 ### Changed
 

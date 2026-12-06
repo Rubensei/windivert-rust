@@ -29,13 +29,14 @@ pub fn dll() {
         ""
     };
     cmd.args(DYNAMIC_C_OPTIONS);
-    cmd.arg(format!("-Wl,--entry=${mangle}WinDivertDllEntry"));
+    cmd.arg(format!("-Wl,--entry={mangle}WinDivertDllEntry"));
     cmd.args(["-c", "vendor/dll/windivert.c"]);
     cmd.args(["-o", &format!("{out_dir}/WinDivert.o")]);
     cmd.output().expect("Error compiling windivert c library");
 
     let mut cmd = Build::new().get_compiler().to_command();
     cmd.args(DYNAMIC_C_OPTIONS);
+    cmd.arg(format!("-Wl,--entry={mangle}WinDivertDllEntry"));
     cmd.args(["-o", &format!("{out_dir}/WinDivert.dll")]);
     cmd.args([
         &format!("{out_dir}/WinDivert.o"),
